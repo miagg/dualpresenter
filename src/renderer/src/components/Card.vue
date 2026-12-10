@@ -739,9 +739,17 @@ defineExpose({
   opacity: 0;
 }
 
-/* :deep() so this also reaches the word spans rendered through v-html */
-.slide-entering :deep(.slide-word) {
+/* :deep() so this also reaches the word spans rendered through v-html.
+   The words stay inline-block (needed for the transform) for as long as the slide is shown,
+   not only while they animate in: switching them back to inline when the animation ends
+   re-lays out the line (text is shaped and kerned across inline spans but not across
+   inline-block ones, and their boxes round differently), which nudges the text by a few
+   pixels, most visibly on capital letters in large titles. */
+.slide-animated :deep(.slide-word) {
   display: inline-block;
+}
+
+.slide-entering :deep(.slide-word) {
   animation: word-fade-up var(--content-enter-ms) cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
