@@ -98,6 +98,14 @@
           "showNamesOnSideOnly": {
             "type": "boolean",
             "default": true
+          },
+          "overlayControls": {
+            "type": "boolean",
+            "default": true
+          },
+          "playOnly": {
+            "type": "boolean",
+            "default": false
           }
         },
         "default": {}

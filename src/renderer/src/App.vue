@@ -148,6 +148,145 @@
 
               <!-- Warns that playback is about to finish, so play is not hit again by mistake -->
               <div v-if="isLastNameSpeaking" class="last-name-badge">ONE LAST NAME</div>
+
+              <!-- Audible names, laid over the bottom of the preview -->
+              <Transition name="audio-bar">
+                <div v-if="isAudioBarVisible" class="audio-bar" @mousedown.stop>
+                  <!-- Auto / manual playback -->
+                  <div
+                    class="segmented shrink-0"
+                    :title="
+                      config.audibleNames.autoPlayback
+                        ? 'Disable auto playback (manual mode)'
+                        : 'Enable auto playback'
+                    "
+                  >
+                    <button
+                      :class="{ 'is-active': config.audibleNames.autoPlayback }"
+                      @click="!config.audibleNames.autoPlayback && toggleAutoPlayback()"
+                    >
+                      Auto
+                    </button>
+                    <button
+                      :class="{ 'is-active': !config.audibleNames.autoPlayback }"
+                      @click="config.audibleNames.autoPlayback && toggleAutoPlayback()"
+                    >
+                      Manual
+                    </button>
+                  </div>
+
+                  <!-- Status and playback progress -->
+                  <div class="audio-info">
+                    <div class="audio-status">
+                      <div
+                        v-if="audioStatus.isPlaying || audioStatus.isPaused"
+                        class="flex items-center gap-2 min-w-0"
+                      >
+                        <span
+                          v-if="audioStatus.currentIndex < audioStatus.totalNames"
+                          class="tabular-nums text-[var(--ui-text-2)] shrink-0"
+                        >
+                          {{ audioStatus.currentIndex + 1 }}/{{ audioStatus.totalNames }}
+                        </span>
+                        <span v-else class="text-[var(--ui-text-2)]"> Not playing </span>
+                        <span
+                          v-if="
+                            audioStatus.queuedName &&
+                            audioStatus.currentIndex < audioStatus.totalNames
+                          "
+                          class="truncate text-[var(--ui-text)]"
+                          :title="audioStatus.queuedName"
+                        >
+                          {{ audioStatus.queuedName }}
+                        </span>
+                        <span
+                          v-if="
+                            audioStatus.isPaused &&
+                            audioStatus.currentIndex < audioStatus.totalNames
+                          "
+                          class="paused-pill"
+                          >Paused</span
+                        >
+                      </div>
+                      <span v-else class="text-[var(--ui-text-3)]">Not playing</span>
+                    </div>
+                  </div>
+
+                  <!-- Navigation buttons - only show when continuous playback is disabled and audio is active -->
+                  <button
+                    v-if="
+                      !config.audibleNames.continuousPlayback &&
+                      (audioStatus.isPlaying || audioStatus.isPaused) &&
+                      audioStatus.totalNames > 1
+                    "
+                    @click="goToPreviousName"
+                    :disabled="audioStatus.currentIndex <= 0"
+                    class="ui-btn ui-btn-icon shrink-0"
+                    title="Previous name"
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M7 6h2v12H7zM20 6v12l-9-6z" />
+                    </svg>
+                  </button>
+
+                  <button
+                    :disabled="isPlayButtonDisabled"
+                    class="ui-btn ui-btn-primary audio-play-btn"
+                    @click="toggleAudibleNames"
+                  >
+                    <svg
+                      v-if="['Play', 'Resume', 'Playing'].includes(playbackAction)"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                    >
+                      <path
+                        d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"
+                      />
+                    </svg>
+                    <svg
+                      v-else-if="playbackAction === 'Pause'"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                    >
+                      <rect x="6" y="5" width="4" height="14" rx="1" />
+                      <rect x="14" y="5" width="4" height="14" rx="1" />
+                    </svg>
+                    <svg v-else viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="6" width="12" height="12" rx="2" />
+                    </svg>
+                    <span>{{ playbackAction }}</span>
+                  </button>
+
+                  <button
+                    v-if="
+                      !config.audibleNames.continuousPlayback &&
+                      (audioStatus.isPlaying || audioStatus.isPaused) &&
+                      audioStatus.totalNames > 1
+                    "
+                    @click="goToNextName"
+                    :disabled="audioStatus.currentIndex >= audioStatus.totalNames - 1"
+                    class="ui-btn ui-btn-icon shrink-0"
+                    title="Next name"
+                  >
+                    <svg viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M15 6h2v12h-2zM4 6v12l9-6z" />
+                    </svg>
+                  </button>
+
+                  <div class="audio-progress">
+                    <div
+                      class="audio-progress-fill"
+                      :class="{
+                        'transition-all duration-[3s] ease-out':
+                          audioStatus.isPlaying && audioStatus.currentIndex < audioStatus.totalNames
+                      }"
+                      :style="{
+                        width: `${audioStatus.isPlaying && audioStatus.currentIndex < audioStatus.totalNames ? Math.ceil(((audioStatus.currentIndex + 1) / audioStatus.totalNames) * 100) : 0}%`
+                      }"
+                    ></div>
+                  </div>
+                </div>
+              </Transition>
             </div>
 
             <!-- Pagination controls for Main Screen Names -->
@@ -377,8 +516,8 @@
               </button>
             </div>
 
-            <!-- Audible names -->
-            <div v-if="config.audibleNames.enabled" class="audio-card mt-2">
+            <!-- Audible names, below the previews when not laid over the main preview -->
+            <div v-if="audioPlacement === 'docked'" class="audio-card mt-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2 min-w-0">
                   <svg
@@ -482,17 +621,12 @@
                 </button>
 
                 <button
-                  :disabled="
-                    !currentNamesSlide &&
-                    (cards.length === 0 ||
-                      state.currentSlideIndex >= cards.length ||
-                      cards[state.currentSlideIndex].type !== CardType.Unattended)
-                  "
+                  :disabled="isPlayButtonDisabled"
                   class="ui-btn ui-btn-primary flex-1 max-w-48"
                   @click="toggleAudibleNames"
                 >
                   <svg
-                    v-if="playbackAction === 'Play' || playbackAction === 'Resume'"
+                    v-if="['Play', 'Resume', 'Playing'].includes(playbackAction)"
                     viewBox="0 0 24 24"
                     fill="currentColor"
                   >
@@ -835,7 +969,9 @@ const config = ref<Config>({
     gapBetweenNames: 500,
     autoPlayback: true,
     continuousPlayback: true,
-    showNamesOnSideOnly: false
+    showNamesOnSideOnly: false,
+    overlayControls: true,
+    playOnly: false
   },
   namesPrecedence: 0
 })
@@ -859,7 +995,7 @@ const dialogWindowOpen = ref(false) // Settings or Excel Structure window is ope
 const audioPlaybackTimeout = ref<NodeJS.Timeout | null>(null)
 
 // Sidebar resize functionality
-const sidebarWidth = ref(parseInt(localStorage.getItem('sidebarWidth') || '400')) // Default width with persistence
+const sidebarWidth = ref(parseInt(localStorage.getItem('sidebarWidth') || '400') || 400) // Default width with persistence
 const isResizing = ref(false)
 
 // Audio status for audible names
@@ -1087,6 +1223,9 @@ watch(
 
 // Handle data updates from main process
 onMounted(() => {
+  fitSidebarToWindow()
+  window.addEventListener('resize', fitSidebarToWindow)
+
   window.electron.ipcRenderer.on('data-updated', (_, data) => {
     cards.value = data.cards || []
     names.value = data.names || []
@@ -1231,6 +1370,7 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  window.removeEventListener('resize', fitSidebarToWindow)
   window.electron.ipcRenderer.removeAllListeners('data-updated')
   window.electron.ipcRenderer.removeAllListeners('dialog-window-open')
   window.electron.ipcRenderer.removeAllListeners('toggle-freeze')
@@ -1400,6 +1540,8 @@ const isLastNameSpeaking = computed(() => {
 const playbackAction = computed(() => {
   const { isPlaying, isPaused, currentIndex, totalNames } = audioStatus.value
   if (!isPlaying || currentIndex >= totalNames) return 'Play'
+  // With pause disabled, a press does nothing while a name is being read
+  if (config.value.audibleNames.playOnly) return isPaused ? 'Resume' : 'Playing'
   if (config.value.audibleNames.continuousPlayback) return 'Stop'
   return isPaused ? 'Resume' : 'Pause'
 })
@@ -1412,6 +1554,34 @@ const currentNamesSlide = computed(() => {
   const currentCard = cards.value[state.currentSlideIndex]
   return currentCard && currentCard.type === CardType.Names ? currentCard : null
 })
+
+// The current slide has names that can be read out (a Names or Unattended slide)
+const canPlayAudibleNames = computed(
+  () =>
+    !!currentNamesSlide.value || cards.value[state.currentSlideIndex]?.type === CardType.Unattended
+)
+
+const isPlayButtonDisabled = computed(
+  () =>
+    playbackAction.value === 'Playing' ||
+    (playbackAction.value === 'Play' && !canPlayAudibleNames.value)
+)
+
+// Where the audible names controls go: laid over the main preview (the default) or docked
+// below the previews, as set in Settings
+const audioPlacement = computed<'overlay' | 'docked' | null>(() => {
+  const { enabled, overlayControls } = config.value.audibleNames
+  if (!enabled) return null
+  return overlayControls === false ? 'docked' : 'overlay'
+})
+
+// The overlay is shown only when there is something to play, or while audio is still playing
+// or paused, so it can be stopped after moving to another slide
+const isAudioBarVisible = computed(
+  () =>
+    audioPlacement.value === 'overlay' &&
+    (canPlayAudibleNames.value || audioStatus.value.isPlaying || audioStatus.value.isPaused)
+)
 
 // Card type and names page shown on each screen, reported to the main process for the Stream
 // Deck keys
@@ -1737,12 +1907,20 @@ const startResize = (event: MouseEvent): void => {
 const handleResize = (event: MouseEvent): void => {
   if (!isResizing.value) return
 
-  const newWidth = event.clientX
+  sidebarWidth.value = clampSidebarWidth(event.clientX)
+}
 
-  // Constrain width between 300px and 600px
-  if (newWidth >= 300 && newWidth <= 600) {
-    sidebarWidth.value = newWidth
-  }
+// The sidebar can grow until the slide list is left with its minimum width
+const SIDEBAR_MIN_WIDTH = 300
+const SLIDE_LIST_MIN_WIDTH = 360
+const clampSidebarWidth = (width: number): number => {
+  const max = Math.max(SIDEBAR_MIN_WIDTH, window.innerWidth - SLIDE_LIST_MIN_WIDTH)
+  return Math.round(Math.min(Math.max(width, SIDEBAR_MIN_WIDTH), max))
+}
+
+// Keep the sidebar within bounds when the window gets smaller
+const fitSidebarToWindow = (): void => {
+  sidebarWidth.value = clampSidebarWidth(sidebarWidth.value)
 }
 
 const stopResize = (): void => {
@@ -1773,7 +1951,12 @@ const toggleAudibleNames = (): void => {
     audioStatus.value.isPlaying && audioStatus.value.currentIndex < audioStatus.value.totalNames
 
   if (isActivelyPlaying) {
-    if (config.value.audibleNames.continuousPlayback) {
+    if (config.value.audibleNames.playOnly) {
+      // Pause is disabled: only resume, never interrupt a name being read
+      if (audioStatus.value.isPaused) {
+        window.electron.ipcRenderer.send('audio-resume')
+      }
+    } else if (config.value.audibleNames.continuousPlayback) {
       // If continuous playback is enabled, stop the audio completely
       stopAudibleNames()
     } else {
@@ -2682,6 +2865,100 @@ const getSideScreen = (index: number): CardInterface | undefined => {
   height: 56px;
   background: var(--ui-bg-toolbar);
   border-top: 1px solid var(--ui-separator);
+}
+
+.audio-bar {
+  isolation: isolate;
+  position: absolute;
+  left: 0.5rem;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  padding: 0.375rem;
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+  background: rgba(30, 30, 32, 0.78);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow:
+    inset 0 0 0 0.5px var(--ui-border-strong),
+    0 4px 14px rgba(0, 0, 0, 0.45);
+}
+
+/* Slides up into the preview, and back down out of it */
+.audio-bar-enter-active,
+.audio-bar-leave-active {
+  transition:
+    transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.22s ease;
+}
+
+.audio-bar-enter-from,
+.audio-bar-leave-to {
+  transform: translateY(calc(100% + 0.5rem));
+  opacity: 0;
+}
+
+/* Progress fills the whole bar, behind the controls */
+.audio-bar .audio-progress {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  height: auto;
+  border-radius: 0;
+  background: transparent;
+}
+
+/* Subtle, so the blue play button stands out, also when faded */
+.audio-bar .audio-progress-fill {
+  border-radius: 0;
+  background: #559dff;
+  opacity: 0.12;
+}
+
+.audio-info {
+  flex: 1;
+  min-width: 0;
+  padding-left: 0.25rem;
+}
+
+.audio-bar .audio-status {
+  font-size: 11px;
+}
+
+.audio-play-btn {
+  flex-shrink: 0;
+  min-width: 0;
+  height: 28px;
+  padding: 0 0.625rem;
+}
+
+/* Lets the audio bar adapt to the width of the preview */
+.preview-frame {
+  container-type: inline-size;
+}
+
+/* No auto/manual switch or paused label, to leave more room for the name */
+@container (max-width: 480px) {
+  .audio-bar .segmented,
+  .audio-bar .paused-pill {
+    display: none;
+  }
+}
+
+/* The play button shows its icon only */
+@container (max-width: 340px) {
+  .audio-play-btn {
+    width: 28px;
+    padding: 0;
+  }
+
+  .audio-play-btn span {
+    display: none;
+  }
 }
 
 .nav-btn {

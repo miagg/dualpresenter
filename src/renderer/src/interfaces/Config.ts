@@ -25,6 +25,8 @@ export interface Config {
     autoPlayback: boolean
     continuousPlayback: boolean
     showNamesOnSideOnly: boolean
+    overlayControls?: boolean
+    playOnly?: boolean
   }
   namesPrecedence: number
   balanceNamesPages?: boolean

@@ -696,6 +696,42 @@
                     @change="settingsChanged"
                   />
                 </div>
+
+                <div class="form-row">
+                  <div class="form-row-text">
+                    <label for="overlayControls" class="input-label">
+                      Show Controls on Main Preview
+                    </label>
+                    <p class="input-description">
+                      Lay the playback controls over the main screen preview, only while there are
+                      names to play. When disabled, they sit below the screen previews
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="overlayControls"
+                    v-model="settings.audibleNames.overlayControls"
+                    class="ui-switch"
+                    @change="settingsChanged"
+                  />
+                </div>
+
+                <div class="form-row">
+                  <div class="form-row-text">
+                    <label for="playOnly" class="input-label">Disable Pause</label>
+                    <p class="input-description">
+                      The play button, shortcut and Stream Deck key can only start or resume
+                      playback, so a name is never cut off by an accidental press
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    id="playOnly"
+                    v-model="settings.audibleNames.playOnly"
+                    class="ui-switch"
+                    @change="settingsChanged"
+                  />
+                </div>
               </div>
             </section>
 
@@ -1008,7 +1044,9 @@ const settings = reactive<Config>({
     gapBetweenNames: 200,
     autoPlayback: true,
     continuousPlayback: true,
-    showNamesOnSideOnly: true
+    showNamesOnSideOnly: true,
+    overlayControls: true,
+    playOnly: false
   },
   namesPrecedence: 0,
   distributeNames: true,
@@ -1101,6 +1139,8 @@ onMounted(() => {
         config.audibleNames?.continuousPlayback !== undefined
           ? config.audibleNames.continuousPlayback
           : true
+      settings.audibleNames.overlayControls = config.audibleNames?.overlayControls !== false
+      settings.audibleNames.playOnly = config.audibleNames?.playOnly ?? false
       settings.audibleNames.showNamesOnSideOnly =
         config.audibleNames?.showNamesOnSideOnly !== undefined
           ? config.audibleNames.showNamesOnSideOnly
@@ -1157,6 +1197,8 @@ const initializeSettings = (): void => {
     props.config.audibleNames?.continuousPlayback !== undefined
       ? props.config.audibleNames.continuousPlayback
       : true
+  settings.audibleNames.overlayControls = props.config.audibleNames?.overlayControls !== false
+  settings.audibleNames.playOnly = props.config.audibleNames?.playOnly ?? false
   settings.audibleNames.showNamesOnSideOnly =
     props.config.audibleNames?.showNamesOnSideOnly !== undefined
       ? props.config.audibleNames.showNamesOnSideOnly
@@ -1285,6 +1327,8 @@ watch(
       newConfig.audibleNames?.continuousPlayback !== undefined
         ? newConfig.audibleNames.continuousPlayback
         : true
+    settings.audibleNames.overlayControls = newConfig.audibleNames?.overlayControls !== false
+    settings.audibleNames.playOnly = newConfig.audibleNames?.playOnly ?? false
     settings.audibleNames.showNamesOnSideOnly =
       newConfig.audibleNames?.showNamesOnSideOnly !== undefined
         ? newConfig.audibleNames.showNamesOnSideOnly
@@ -1336,7 +1380,9 @@ const settingsChanged = async (): Promise<void> => {
       gapBetweenNames: settings.audibleNames.gapBetweenNames,
       autoPlayback: settings.audibleNames.autoPlayback,
       continuousPlayback: settings.audibleNames.continuousPlayback,
-      showNamesOnSideOnly: settings.audibleNames.showNamesOnSideOnly
+      showNamesOnSideOnly: settings.audibleNames.showNamesOnSideOnly,
+      overlayControls: settings.audibleNames.overlayControls,
+      playOnly: settings.audibleNames.playOnly
     },
     namesPrecedence: settings.namesPrecedence,
     distributeNames: settings.distributeNames,
