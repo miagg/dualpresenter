@@ -146,8 +146,15 @@
                 No slide available
               </div>
 
-              <!-- Warns that playback is about to finish, so play is not hit again by mistake -->
-              <div v-if="isLastNameSpeaking" class="last-name-badge">ONE LAST NAME</div>
+              <!-- Names left to be read. Turns red on the last one, so play is not hit again by
+                mistake -->
+              <div
+                v-if="namesLeft > 0"
+                class="names-left-badge"
+                :class="{ 'is-last': isLastNameSpeaking }"
+              >
+                {{ isLastNameSpeaking ? 'ONE LAST NAME' : `${namesLeft} NAMES LEFT` }}
+              </div>
 
               <!-- Audible names, laid over the bottom of the preview -->
               <Transition name="audio-bar">
@@ -866,10 +873,18 @@
                     : card.title
                 }}
               </div>
+              <div v-if="nameRanges[index]" class="slide-subtitle">{{ nameRanges[index] }}</div>
               <div class="slide-meta" v-if="card.subtitle || card.group">
                 <span v-if="card.subtitle">{{ card.subtitle }}</span>
                 <span v-if="card.subtitle && card.group" class="mx-1.5 opacity-50">·</span>
                 <span v-if="card.group">Group: {{ card.group }}</span>
+                <template v-if="card.type === CardType.Names">
+                  <span class="mx-1.5 opacity-50">·</span>
+                  <span>
+                    {{ namesPerCard[index].length }}
+                    {{ namesPerCard[index].length === 1 ? 'name' : 'names' }}
+                  </span>
+                </template>
               </div>
             </div>
 
@@ -915,6 +930,72 @@
           <path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6" />
         </svg>
       </button>
+
+      <!-- Statistics, shown while hovering the info icon -->
+      <div
+        v-if="cards.length"
+        class="stats"
+        @mouseenter="showStats = true"
+        @mouseleave="showStats = false"
+      >
+        <svg
+          class="stats-icon"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.8"
+          stroke-linecap="round"
+          role="img"
+          aria-label="Statistics"
+        >
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5.5M12 7.5v.01" />
+        </svg>
+
+        <Transition name="stats">
+          <div v-if="showStats" class="stats-popup">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th></th>
+                  <th>Shown</th>
+                  <th>Remaining</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in stats.rows" :key="row.label">
+                  <td>{{ row.label }}</td>
+                  <td>{{ row.total - row.remaining }}</td>
+                  <td class="stats-remaining">{{ row.remaining }}</td>
+                  <td>{{ row.total }}</td>
+                </tr>
+              </tbody>
+            </table>
+
+            <dl class="stats-details">
+              <template v-if="stats.namesPerPresenter">
+                <div>
+                  <dt>Max names per presenter</dt>
+                  <dd>{{ stats.namesPerPresenter.max }}</dd>
+                </div>
+                <div>
+                  <dt>Min names per presenter</dt>
+                  <dd>{{ stats.namesPerPresenter.min }}</dd>
+                </div>
+              </template>
+              <div>
+                <dt>Not attending</dt>
+                <dd>{{ stats.notAttending }}</dd>
+              </div>
+              <div v-if="stats.notOnSlides > 0" class="is-warning">
+                <dt>Attending, but not on any slide</dt>
+                <dd>{{ stats.notOnSlides }}</dd>
+              </div>
+            </dl>
+          </div>
+        </Transition>
+      </div>
     </footer>
 
     <!-- Dims the window while Settings or Excel Structure is open; a click closes them -->
@@ -1527,14 +1608,16 @@ const isMainScreenFromSideOnlyNamesCard = computed(() => {
   return false
 })
 
-// True while the final name of a "Side Only" card is being spoken. Those cards show nothing
-// on the main screen, so there is no other way to see that playback is about to end.
-const isLastNameSpeaking = computed(() => {
-  if (!isMainScreenFromSideOnlyNamesCard.value) return false
-  if (!audioStatus.value.isPlaying && !audioStatus.value.isPaused) return false
-  const { currentIndex, totalNames } = audioStatus.value
-  return totalNames > 0 && currentIndex === totalNames - 1
+// Names left to be read on a "Side Only" card, including the one being spoken; 0 when not
+// playing. Those cards show nothing on the main screen, so there is no other way to see how
+// close playback is to its end.
+const namesLeft = computed(() => {
+  if (!isMainScreenFromSideOnlyNamesCard.value) return 0
+  const { isPlaying, isPaused, currentIndex, totalNames } = audioStatus.value
+  return isPlaying || isPaused ? Math.max(totalNames - currentIndex, 0) : 0
 })
+
+const isLastNameSpeaking = computed(() => namesLeft.value === 1)
 
 // What the audible names button does when clicked, shown as its label and icon
 const playbackAction = computed(() => {
@@ -1582,6 +1665,77 @@ const isAudioBarVisible = computed(
     audioPlacement.value === 'overlay' &&
     (canPlayAudibleNames.value || audioStatus.value.isPlaying || audioStatus.value.isPaused)
 )
+
+// Names on each slide, in the order they are shown; empty for other slide types
+const namesPerCard = computed(() =>
+  cards.value.map((card) =>
+    filterNamesForCard(names.value, card, cards.value, config.value.distributeNames ?? false)
+  )
+)
+
+// First and last name of each names slide, for the slide list. An arrow, as names may contain
+// dashes.
+const nameRanges = computed(() =>
+  namesPerCard.value.map((cardNames) => {
+    if (cardNames.length === 0) return null
+    const first = cardNames[0].name
+    return cardNames.length > 1 ? `${first} → ${cardNames[cardNames.length - 1].name}` : first
+  })
+)
+
+const showStats = ref(false)
+
+// Presenters are the Title slides with a subtitle (their role); without one, a Title slide is
+// just a heading
+const presenterName = (card: CardInterface): string | null =>
+  card.type === CardType.Title && card.title && card.subtitle ? String(card.title).trim() : null
+
+// Totals, and how much is left after the current slide. Presenters and names that come up more
+// than once are counted once, as shown from their first slide on.
+const stats = computed(() => {
+  const current = state.currentSlideIndex
+
+  // First slide of each presenter and name
+  const presenters = new Map<string, number>()
+  const namesOnSlides = new Map<number, number>()
+  // Names slides belong to the last presenter before them
+  const namesByPresenter = new Map<string, Set<number>>()
+  let currentPresenter: string | null = null
+  cards.value.forEach((card, index) => {
+    const presenter = presenterName(card)
+    if (presenter) currentPresenter = presenter
+    if (presenter && !presenters.has(presenter)) presenters.set(presenter, index)
+    namesPerCard.value[index].forEach(({ id }) => {
+      if (!namesOnSlides.has(id)) namesOnSlides.set(id, index)
+      if (!currentPresenter) return
+      if (!namesByPresenter.has(currentPresenter)) namesByPresenter.set(currentPresenter, new Set())
+      namesByPresenter.get(currentPresenter)!.add(id)
+    })
+  })
+
+  const row = (
+    label: string,
+    firstSlides: number[]
+  ): { label: string; remaining: number; total: number } => ({
+    label,
+    remaining: firstSlides.filter((index) => index > current).length,
+    total: firstSlides.length
+  })
+
+  const people = names.value.filter((name) => name.name)
+  const attending = people.filter((name) => name.attending)
+  // Presenters without any names are left out
+  const perPresenter = [...namesByPresenter.values()].map((ids) => ids.size)
+
+  return {
+    rows: [row('Presenters', [...presenters.values()]), row('Names', [...namesOnSlides.values()])],
+    namesPerPresenter: perPresenter.length
+      ? { max: Math.max(...perPresenter), min: Math.min(...perPresenter) }
+      : null,
+    notAttending: people.length - attending.length,
+    notOnSlides: attending.filter((name) => !namesOnSlides.has(name.id)).length
+  }
+})
 
 // Card type and names page shown on each screen, reported to the main process for the Stream
 // Deck keys
@@ -2321,18 +2475,23 @@ const getSideScreen = (index: number): CardInterface | undefined => {
   height: 28px;
 }
 
-.last-name-badge {
+.names-left-badge {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
   padding: 2px 8px;
   border-radius: 999px;
-  background: var(--ui-red);
+  background: rgba(30, 30, 32, 0.78);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
   pointer-events: none;
+}
+
+.names-left-badge.is-last {
+  background: var(--ui-red);
 }
 
 /* Names page controls under a preview */
@@ -2857,6 +3016,7 @@ const getSideScreen = (index: number): CardInterface | undefined => {
 
 /* Bottom navigation */
 .navigation-buttons {
+  position: relative;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -2965,6 +3125,102 @@ const getSideScreen = (index: number): CardInterface | undefined => {
   height: 32px;
   min-width: 112px;
   font-size: 13px;
+}
+
+/* Out of the flow, so the slide navigation stays centered */
+.stats {
+  position: absolute;
+  right: 1rem;
+  padding: 0.375rem;
+  color: var(--ui-text-2);
+}
+
+.stats:hover {
+  color: var(--ui-text);
+}
+
+.stats-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.stats-popup {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 0.75rem);
+  z-index: 60;
+  width: 320px;
+  padding: 0.75rem 0.875rem;
+  border-radius: var(--ui-radius-lg);
+  background: var(--ui-bg-popover);
+  box-shadow: var(--ui-shadow-popover);
+  color: var(--ui-text);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.stats-enter-active,
+.stats-leave-active {
+  transition:
+    transform 0.15s ease,
+    opacity 0.15s ease;
+}
+
+.stats-enter-from,
+.stats-leave-to {
+  transform: translateY(4px);
+  opacity: 0;
+}
+
+.stats-table {
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-table th {
+  padding-bottom: 0.25rem;
+  color: var(--ui-text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.stats-table td {
+  padding: 0.1875rem 0;
+}
+
+.stats-table th:not(:first-child),
+.stats-table td:not(:first-child) {
+  text-align: right;
+}
+
+.stats-table .stats-remaining {
+  font-weight: 700;
+}
+
+.stats-details {
+  margin-top: 0.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--ui-border-strong);
+}
+
+.stats-details > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.1875rem 0;
+}
+
+.stats-details dt {
+  color: var(--ui-text-2);
+}
+
+.stats-details dd {
+  font-variant-numeric: tabular-nums;
+}
+
+.stats-details .is-warning dt,
+.stats-details .is-warning dd {
+  color: var(--ui-orange);
 }
 
 .slide-counter {

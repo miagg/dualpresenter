@@ -531,7 +531,7 @@
     {
       "UUID": "com.miagg.dualpresenter.close-excel",
       "Name": "Close Excel File",
-      "Tooltip": "Close the open Excel file. Asks first while the main screen is on.",
+      "Tooltip": "Close the open Excel file. Asks first.",
       "Icon": "imgs/actions/close-excel/icon",
       "Controllers": [
         "Keypad"

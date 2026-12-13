@@ -229,20 +229,21 @@ function loadData(): void {
 
 // Function to close the currently open Excel file
 function closeExcelFile(): void {
-  // Confirm closing when main display is active
-  if (data.state.mainScreen) {
-    const response = dialog.showMessageBoxSync(mainWindow, {
-      type: 'question',
-      buttons: ['Cancel', 'Close'],
-      title: 'Confirm Close',
-      message:
-        'Are you sure you want to close the currently open Excel file while the main display is on?'
-    })
+  if (!data.state.excelPath) return
 
-    if (response === 0) {
-      return // User canceled
-    }
+  const response = dialog.showMessageBoxSync(mainWindow, {
+    type: 'question',
+    buttons: ['Cancel', 'Close'],
+    title: 'Confirm Close',
+    message: data.state.mainScreen
+      ? 'Are you sure you want to close the currently open Excel file while the main display is on?'
+      : 'Are you sure you want to close the currently open Excel file?'
+  })
+
+  if (response === 0) {
+    return // User canceled
   }
+
   // Close and clear the file watcher
   if (watcher) {
     watcher.close()

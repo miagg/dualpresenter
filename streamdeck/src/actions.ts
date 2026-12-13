@@ -664,7 +664,7 @@ export const keys: KeyDefinition[] = [
   {
     id: 'close-excel',
     name: 'Close Excel File',
-    tooltip: 'Close the open Excel file. Asks first while the main screen is on.',
+    tooltip: 'Close the open Excel file. Asks first.',
     icon: 'close',
     inspector: 'scroll-text.html',
     needsFile: true,

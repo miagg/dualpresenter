@@ -29,6 +29,7 @@ export interface Config {
     playOnly?: boolean
   }
   namesPrecedence: number
+  distributeNames?: boolean
   balanceNamesPages?: boolean
   slideTransitions: boolean
   transitionDuration: number
