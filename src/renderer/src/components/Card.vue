@@ -62,7 +62,12 @@
           class="name-stack absolute top-full mt-20 text-center transition-opacity duration-500 px-14"
         >
           <Transition name="name-dissolve" mode="out-in">
-            <h2 v-if="displayName" :key="displayName" class="text-6xl font-bold text-white">
+            <h2
+              v-if="displayName"
+              :key="displayName"
+              class="font-bold text-white"
+              :style="sideOnlyNameStyle"
+            >
               {{ displayName }}
             </h2>
           </Transition>
@@ -299,6 +304,13 @@ const paginatedNames = computed(() => {
 // Total pages for names
 const totalNamesPages = computed(() => {
   return getNamesPageSizes(filteredNames.value.length, balanceNamesPages.value).length
+})
+
+// Font size of the spoken name under the logo; 60px matches the old fixed text-6xl
+const sideOnlyNameStyle = computed(() => {
+  const size = Number(props.config?.audibleNames?.sideOnlyNameFontSize)
+  const px = Number.isFinite(size) && size > 0 ? size : 60
+  return { fontSize: `${px}px`, lineHeight: 1 }
 })
 
 // Compute the name to display on blank cards (main screen only)

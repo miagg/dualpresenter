@@ -697,6 +697,30 @@
                   />
                 </div>
 
+                <div v-if="settings.audibleNames.showNamesOnSideOnly" class="form-row">
+                  <div class="form-row-text">
+                    <label for="sideOnlyNameFontSize" class="input-label">
+                      "Side Only" Name Size
+                    </label>
+                    <p class="input-description">
+                      Font size of the spoken names shown under the logo on "Side Only" cards
+                    </p>
+                  </div>
+                  <div class="number-input-wrapper">
+                    <input
+                      id="sideOnlyNameFontSize"
+                      v-model.number="settings.audibleNames.sideOnlyNameFontSize"
+                      type="number"
+                      min="10"
+                      max="300"
+                      step="2"
+                      class="ui-input number-input"
+                      @change="settingsChanged"
+                    />
+                    <span class="number-input-unit">px</span>
+                  </div>
+                </div>
+
                 <div class="form-row">
                   <div class="form-row-text">
                     <label for="overlayControls" class="input-label">
@@ -1045,6 +1069,7 @@ const settings = reactive<Config>({
     autoPlayback: true,
     continuousPlayback: true,
     showNamesOnSideOnly: true,
+    sideOnlyNameFontSize: 60,
     overlayControls: true,
     playOnly: false
   },
@@ -1145,6 +1170,7 @@ onMounted(() => {
         config.audibleNames?.showNamesOnSideOnly !== undefined
           ? config.audibleNames.showNamesOnSideOnly
           : true
+      settings.audibleNames.sideOnlyNameFontSize = config.audibleNames?.sideOnlyNameFontSize ?? 60
 
       settings.namesPrecedence = config.namesPrecedence || 0
       settings.distributeNames =
@@ -1203,6 +1229,7 @@ const initializeSettings = (): void => {
     props.config.audibleNames?.showNamesOnSideOnly !== undefined
       ? props.config.audibleNames.showNamesOnSideOnly
       : true
+  settings.audibleNames.sideOnlyNameFontSize = props.config.audibleNames?.sideOnlyNameFontSize ?? 60
 
   settings.namesPrecedence = props.config.namesPrecedence || 0
   settings.distributeNames =
@@ -1333,6 +1360,7 @@ watch(
       newConfig.audibleNames?.showNamesOnSideOnly !== undefined
         ? newConfig.audibleNames.showNamesOnSideOnly
         : true
+    settings.audibleNames.sideOnlyNameFontSize = newConfig.audibleNames?.sideOnlyNameFontSize ?? 60
 
     settings.namesPrecedence = newConfig.namesPrecedence ?? 2
     settings.balanceNamesPages = newConfig.balanceNamesPages ?? false
@@ -1381,6 +1409,7 @@ const settingsChanged = async (): Promise<void> => {
       autoPlayback: settings.audibleNames.autoPlayback,
       continuousPlayback: settings.audibleNames.continuousPlayback,
       showNamesOnSideOnly: settings.audibleNames.showNamesOnSideOnly,
+      sideOnlyNameFontSize: settings.audibleNames.sideOnlyNameFontSize,
       overlayControls: settings.audibleNames.overlayControls,
       playOnly: settings.audibleNames.playOnly
     },

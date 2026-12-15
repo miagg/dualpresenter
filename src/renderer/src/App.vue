@@ -753,7 +753,7 @@
                 class="search-item"
                 :class="{ 'is-selected': index === selectedSearchIndex }"
                 @click="selectSearchResult(index)"
-                @mouseover="selectedSearchIndex = index"
+                @mousemove="hoverSearchResult(index, $event)"
               >
                 <div class="search-index">
                   {{ result.index + 1 }}
@@ -762,6 +762,9 @@
                   <div class="search-type">{{ result.type }}</div>
                   <div class="search-title" v-if="result.title">
                     {{ result.title }}
+                  </div>
+                  <div class="search-title" v-if="nameRanges[result.index]">
+                    {{ nameRanges[result.index] }}
                   </div>
                   <!-- Display matched names if any -->
                   <div
@@ -977,7 +980,29 @@
               <template v-if="stats.namesPerPresenter">
                 <div>
                   <dt>Max names per presenter</dt>
-                  <dd>{{ stats.namesPerPresenter.max }}</dd>
+                  <dd class="stats-value">
+                    <svg
+                      v-if="stats.namesPerPresenter.max > NAMES_PER_PAGE"
+                      class="stats-warning-icon"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="1.8"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      role="img"
+                      :aria-label="`More than ${NAMES_PER_PAGE} names, the most a names card holds`"
+                    >
+                      <title>
+                        More than {{ NAMES_PER_PAGE }} names, the most a names card holds
+                      </title>
+                      <path
+                        d="M10.3 3.9 2.2 18a2 2 0 0 0 1.7 3h16.2a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"
+                      />
+                      <path d="M12 9.5v4.5M12 17.5v.01" />
+                    </svg>
+                    {{ stats.namesPerPresenter.max }}
+                  </dd>
                 </div>
                 <div>
                   <dt>Min names per presenter</dt>
@@ -1018,6 +1043,7 @@ import type { Name } from './interfaces/Name'
 import type { Config } from './interfaces/Config'
 import { CardType, DisplayType } from './interfaces/Card'
 import { normalizeForSearch } from './utils/textUtils'
+import { NAMES_PER_PAGE } from '../../shared/namePagination'
 import { filterNamesForCard, filterUnattendedNames } from '../../shared/nameFilters'
 import Card from './components/Card.vue'
 
@@ -1051,6 +1077,7 @@ const config = ref<Config>({
     autoPlayback: true,
     continuousPlayback: true,
     showNamesOnSideOnly: false,
+    sideOnlyNameFontSize: 60,
     overlayControls: true,
     playOnly: false
   },
@@ -1185,6 +1212,15 @@ const filteredSearchResults = computed(() => {
     })
 })
 
+// Hover selects a result only when the pointer really moves: scrolling the list with the
+// arrow keys slides other items under a resting pointer, which must not steal the selection
+let lastSearchPointer = { x: -1, y: -1 }
+const hoverSearchResult = (index: number, event: MouseEvent): void => {
+  if (event.clientX === lastSearchPointer.x && event.clientY === lastSearchPointer.y) return
+  lastSearchPointer = { x: event.clientX, y: event.clientY }
+  selectedSearchIndex.value = index
+}
+
 const navigateSearchResults = (direction: 'up' | 'down') => {
   if (filteredSearchResults.value.length === 0) {
     return
@@ -1196,6 +1232,12 @@ const navigateSearchResults = (direction: 'up' | 'down') => {
   } else if (direction === 'down') {
     selectedSearchIndex.value = (selectedSearchIndex.value + 1) % filteredSearchResults.value.length
   }
+  // Keep the selected result in view (done here, not on mouseover, so hovering never scrolls)
+  nextTick(() => {
+    searchContainerRef.value
+      ?.querySelector('.search-item.is-selected')
+      ?.scrollIntoView({ block: 'nearest' })
+  })
 }
 
 const selectSearchResult = (index: number) => {
@@ -3216,6 +3258,18 @@ const getSideScreen = (index: number): CardInterface | undefined => {
 
 .stats-details dd {
   font-variant-numeric: tabular-nums;
+}
+
+.stats-value {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+.stats-warning-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ui-orange);
 }
 
 .stats-details .is-warning dt,
