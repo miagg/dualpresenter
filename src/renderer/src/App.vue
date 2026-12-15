@@ -977,6 +977,10 @@
             </table>
 
             <dl class="stats-details">
+              <div v-if="stats.presentersPerCategory !== null">
+                <dt>Avg presenters per category</dt>
+                <dd>{{ stats.presentersPerCategory }}</dd>
+              </div>
               <template v-if="stats.namesPerPresenter">
                 <div>
                   <dt>Max names per presenter</dt>
@@ -1737,15 +1741,31 @@ const presenterName = (card: CardInterface): string | null =>
 const stats = computed(() => {
   const current = state.currentSlideIndex
 
-  // First slide of each presenter and name
+  // First slide of each category, presenter and name
+  const categories = new Map<string, number>()
   const presenters = new Map<string, number>()
   const namesOnSlides = new Map<number, number>()
   // Names slides belong to the last presenter before them
   const namesByPresenter = new Map<string, Set<number>>()
+  // Presenters belong to the last category before them
+  const presentersByCategory = new Map<string, Set<string>>()
   let currentPresenter: string | null = null
+  let currentCategory: string | null = null
   cards.value.forEach((card, index) => {
+    if (card.type === CardType.Category) {
+      // Untitled categories are counted one per slide
+      const category = card.title ? String(card.title).trim() : `#${index}`
+      if (!categories.has(category)) categories.set(category, index)
+      currentCategory = category
+    }
     const presenter = presenterName(card)
     if (presenter) currentPresenter = presenter
+    if (presenter && currentCategory) {
+      if (!presentersByCategory.has(currentCategory)) {
+        presentersByCategory.set(currentCategory, new Set())
+      }
+      presentersByCategory.get(currentCategory)!.add(presenter)
+    }
     if (presenter && !presenters.has(presenter)) presenters.set(presenter, index)
     namesPerCard.value[index].forEach(({ id }) => {
       if (!namesOnSlides.has(id)) namesOnSlides.set(id, index)
@@ -1768,9 +1788,18 @@ const stats = computed(() => {
   const attending = people.filter((name) => name.attending)
   // Presenters without any names are left out
   const perPresenter = [...namesByPresenter.values()].map((ids) => ids.size)
+  // Categories without any presenters are left out
+  const perCategory = [...presentersByCategory.values()].map((ids) => ids.size)
 
   return {
-    rows: [row('Presenters', [...presenters.values()]), row('Names', [...namesOnSlides.values()])],
+    rows: [
+      ...(categories.size ? [row('Categories', [...categories.values()])] : []),
+      row('Presenters', [...presenters.values()]),
+      row('Names', [...namesOnSlides.values()])
+    ],
+    presentersPerCategory: perCategory.length
+      ? Math.round(perCategory.reduce((sum, n) => sum + n, 0) / perCategory.length)
+      : null,
     namesPerPresenter: perPresenter.length
       ? { max: Math.max(...perPresenter), min: Math.min(...perPresenter) }
       : null,
