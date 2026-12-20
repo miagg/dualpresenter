@@ -934,6 +934,22 @@
         </svg>
       </button>
 
+      <!-- Live Attendance status; opens its window. Shown while the server is on or changes wait
+           to be made in the Excel by hand -->
+      <button
+        v-if="attendanceLive.phase !== 'stopped' || attendanceLive.pending > 0"
+        class="attendance-status"
+        :class="[attendanceLive.phase, { 'has-pending': attendanceLive.pending > 0 }]"
+        :title="attendanceTitle"
+        @click="openAttendance"
+      >
+        <span class="attendance-dot"></span>
+        Live Attendance
+        <span v-if="attendanceLive.pending > 0" class="attendance-pending">
+          ⚠︎ {{ attendanceLive.pending }}
+        </span>
+      </button>
+
       <!-- Statistics, shown while hovering the info icon -->
       <div
         v-if="cards.length"
@@ -1349,7 +1365,31 @@ watch(
 )
 
 // Handle data updates from main process
+// Live Attendance server status, pushed by the main process
+type AttendancePhase = 'stopped' | 'starting' | 'running'
+const attendanceLive = reactive({ phase: 'stopped' as AttendancePhase, pending: 0 })
+const attendanceTitle = computed(() => {
+  const p = attendanceLive.pending
+  return (
+    `Live Attendance server ${attendanceLive.phase}` +
+    (p ? ` · ${p} change${p === 1 ? '' : 's'} to make in the Excel by hand` : '')
+  )
+})
+const onAttendanceView = (
+  _: unknown,
+  v: { phase: AttendancePhase; pendingOperator: number }
+): void => {
+  attendanceLive.phase = v.phase
+  attendanceLive.pending = v.pendingOperator
+}
+const openAttendance = (): void => window.electron.ipcRenderer.send('open-attendance')
+
 onMounted(() => {
+  window.electron.ipcRenderer.on('attendance-view', onAttendanceView)
+  window.electron.ipcRenderer
+    .invoke('attendance-get')
+    .then((v) => onAttendanceView(null, v))
+    .catch(() => undefined)
   fitSidebarToWindow()
   window.addEventListener('resize', fitSidebarToWindow)
 
@@ -3199,6 +3239,48 @@ const getSideScreen = (index: number): CardInterface | undefined => {
 }
 
 /* Out of the flow, so the slide navigation stays centered */
+/* Live Attendance status, left of the statistics icon at the bottom right */
+.attendance-status {
+  position: absolute;
+  right: 3rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 24px;
+  padding: 0 0.6rem;
+  border-radius: 12px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  color: var(--ui-text-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.attendance-status:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-text);
+}
+.attendance-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-text-3);
+}
+.attendance-status.starting .attendance-dot {
+  background: var(--ui-orange);
+}
+.attendance-status.running .attendance-dot {
+  background: var(--ui-green);
+}
+.attendance-status.has-pending {
+  border-color: var(--ui-orange);
+}
+.attendance-pending {
+  color: var(--ui-orange);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .stats {
   position: absolute;
   right: 1rem;

@@ -56,6 +56,9 @@
             case 'play-names':
               this.playNamesSequence(data.names, data.config);
               break;
+            case 'reload':
+              this.reloadAudio();
+              break;
             case 'stop':
               this.stopPlayback();
               break;
@@ -191,6 +194,16 @@
             }
           }, 3000);
         });
+      }
+
+      // Forget every loaded file and load the current card's files again from disk, so voice-overs
+      // replaced while the app runs are picked up
+      async reloadAudio() {
+        const folder = this.preloadedCard;
+        const names = this.preloadedNames;
+        this.clearPreloadedAudio();
+        this.preloadedCard = null;
+        if (folder !== null && names.length) await this.preloadCardAudio(names, folder);
       }
 
       clearPreloadedAudio() {

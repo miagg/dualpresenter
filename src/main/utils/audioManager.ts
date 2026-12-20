@@ -100,6 +100,15 @@ export class AudioManager {
     })
   }
 
+  // Drops the loaded voice-over files and the browser cache that holds them, then loads the
+  // current card's files again from disk (for voice-overs replaced while the app runs)
+  async reloadAudioFiles(): Promise<void> {
+    if (!this.audioWindow || this.audioWindow.isDestroyed()) return
+    if (this.isPlaying) this.stopPlayback()
+    await this.audioWindow.webContents.session.clearCache()
+    this.audioWindow.webContents.send('audio-command', 'reload')
+  }
+
   stopPlayback(): void {
     if (!this.audioWindow || this.audioWindow.isDestroyed()) {
       console.error('Audio window not available')

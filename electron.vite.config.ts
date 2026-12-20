@@ -9,7 +9,9 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: resolve(__dirname, 'src/main/index.ts')
+          index: resolve(__dirname, 'src/main/index.ts'),
+          // Live Attendance server, run in its own utility process
+          attendanceWorker: resolve(__dirname, 'src/main/attendance/worker.ts')
         }
       }
     }

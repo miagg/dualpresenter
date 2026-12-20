@@ -3,7 +3,9 @@ import { is } from '@electron-toolkit/utils'
 import { join } from 'path'
 import { Data } from './interfaces/Data'
 import { editExcelFile } from './utils/excelEditor'
+import { audioManager } from './utils/audioManager'
 import { dialogDirectory, rememberDialogPath } from './utils/dialogPaths'
+import { attendance, ATTENDANCE_ALERT_MENU_ID, ATTENDANCE_MENU_ID } from './attendance/manager'
 
 // Function to update the checked state of the Freeze Output menu item
 export function updateFreezeState(isChecked: boolean): void {
@@ -183,8 +185,18 @@ export function createApplicationMenu(
       {
         label: 'Close Excel File',
         accelerator: 'CmdOrCtrl+W',
-        enabled: !!data.state.excelPath,
-        click: closeExcelFile
+        // Kept enabled so ⌘W also reaches the other windows when no Excel is loaded
+        enabled: true,
+        click: () => {
+          // ⌘W in Settings, Live Attendance, About or Excel Structure closes that window. The main
+          // window and the always-on-top display windows close the Excel file as before.
+          const focused = BrowserWindow.getFocusedWindow()
+          if (focused && focused !== mainWindow && !focused.isAlwaysOnTop()) {
+            focused.close()
+            return
+          }
+          closeExcelFile()
+        }
       },
       {
         label: 'Reload Data',
@@ -317,6 +329,10 @@ export function createApplicationMenu(
         }
       },
       {
+        label: 'Reload Voice-Over Files',
+        click: () => void audioManager.reloadAudioFiles()
+      },
+      {
         label: 'Auto Playback',
         accelerator: 'CommandOrControl+Shift+P',
         type: 'checkbox',
@@ -332,6 +348,14 @@ export function createApplicationMenu(
             mainWindow.webContents.send('data-updated', data)
           }
         }
+      },
+      { type: 'separator' },
+      {
+        // Always opens the window; the server is started and stopped there
+        id: ATTENDANCE_MENU_ID,
+        label: 'Live Attendance…',
+        accelerator: 'CommandOrControl+Shift+L',
+        click: () => attendance.showWindow()
       },
       { type: 'separator' },
       {
@@ -434,6 +458,7 @@ export function createApplicationMenu(
       label !== 'File' &&
       label !== 'Actions' &&
       label !== 'Navigation' &&
+      menuItem.id !== ATTENDANCE_ALERT_MENU_ID &&
       menuItem.submenu
     ) {
       menuTemplate.push(menuItem)
@@ -492,6 +517,24 @@ export function createApplicationMenu(
   }
 
   menuTemplate.push(helpMenu)
+
+  // Warning at the end of the menu bar while attendance changes wait to be made in the Excel by
+  // hand (it was open in Excel, or the write failed)
+  const pending = attendance.pendingOperator()
+  if (pending > 0) {
+    menuTemplate.push({
+      id: ATTENDANCE_ALERT_MENU_ID,
+      label: `⚠️ ${pending} Attendance`,
+      submenu: [
+        {
+          label: `${pending} change${pending === 1 ? '' : 's'} to make in the Excel by hand`,
+          enabled: false
+        },
+        { type: 'separator' },
+        { label: 'Open Live Attendance…', click: () => attendance.showWindow() }
+      ]
+    })
+  }
 
   // Build and set the application menu
   const menu = Menu.buildFromTemplate(menuTemplate)

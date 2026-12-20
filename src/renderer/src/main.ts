@@ -7,6 +7,7 @@ import Display from './components/Display.vue'
 import Settings from './components/Settings.vue'
 import ExcelStructure from './components/ExcelStructure.vue'
 import About from './components/About.vue'
+import Attendance from './components/Attendance.vue'
 
 // Create router instance
 const router = createRouter({
@@ -17,7 +18,8 @@ const router = createRouter({
     { path: '/sidescreen', name: 'sidescreen', component: Display },
     { path: '/settings', name: 'settings', component: Settings },
     { path: '/excel-structure', name: 'excelstructure', component: ExcelStructure },
-    { path: '/about', name: 'about', component: About }
+    { path: '/about', name: 'about', component: About },
+    { path: '/attendance', name: 'attendance', component: Attendance }
   ]
 })
 

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Attendance</title>
+<style>
+  :root { --bg:#111418; --card:#1c2128; --line:#2d333b; --fg:#e6edf3; --dim:#8b949e; --add:#2ea043; --rem:#da3633; --warn:#d29922; --acc:#388bfd; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { position:sticky; top:0; z-index:5; display:flex; gap:12px; align-items:center; padding:10px 16px; background:#0b0d10; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .sp { flex:1; }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--rem); display:inline-block; }
+  .dot.on { background:var(--add); }
+  .dim { color:var(--dim); }
+  main { padding:16px; max-width:1100px; margin:0 auto; }
+  .warn { background:#3b2e0a; border:1px solid var(--warn); color:#f2cc60; padding:10px 12px; border-radius:8px; margin-bottom:12px; }
+  input[type=search] { width:100%; font-size:22px; padding:14px 16px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--fg); }
+  .row { display:flex; align-items:center; gap:12px; padding:12px 14px; background:var(--card); border:1px solid var(--line); border-radius:10px; margin-top:8px; }
+  .row .who { flex:1; min-width:0; }
+  .row .nm { font-size:19px; font-weight:600; }
+  .badge { font-size:13px; font-weight:700; padding:3px 8px; border-radius:6px; }
+  .badge.yes { background:#12361c; color:#56d364; } .badge.no { background:#3d1214; color:#ff7b72; }
+  button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 18px; cursor:pointer; color:#fff; background:var(--acc); }
+  button.add { background:var(--add); } button.rem { background:var(--rem); } button.ghost { background:#30363d; }
+  button:disabled { opacity:.4; }
+  h2 { font-size:15px; text-transform:uppercase; letter-spacing:.06em; color:var(--dim); margin:24px 0 6px; }
+  .ev { display:grid; grid-template-columns:auto 1fr auto; gap:4px 14px; align-items:center; padding:12px 14px; border-radius:10px; background:var(--card); border:1px solid var(--line); margin-top:8px; }
+  .ev.pending { border-color:var(--warn); }
+  .tag { font-weight:800; font-size:14px; padding:4px 8px; border-radius:6px; }
+  .tag.add { background:var(--add); } .tag.rem { background:var(--rem); }
+  .msg.written { color:#56d364; } .msg.manual, .msg.error { color:#ff7b72; font-weight:700; }
+  /* table view */
+  .big { border-radius:16px; padding:20px 22px; margin-top:14px; background:var(--card); border:3px solid var(--line); }
+  .big.add { border-color:var(--add); } .big.rem { border-color:var(--rem); }
+  .big .act { font-size:30px; font-weight:900; letter-spacing:.04em; }
+  .big.add .act { color:#56d364; } .big.rem .act { color:#ff7b72; }
+  .big .nm { font-size:38px; font-weight:800; margin:4px 0 10px; }
+  .big .pres { font-size:26px; font-weight:700; }
+  .big .pos { font-size:24px; margin-top:8px; }
+  .big .pos b { font-size:30px; }
+  .big .ctx { font-size:18px; color:var(--dim); margin-top:6px; }
+  .big .foot { display:flex; justify-content:space-between; align-items:center; margin-top:14px; }
+  .big button { font-size:22px; padding:14px 26px; }
+  .tabs { display:flex; gap:8px; }
+  .tabs button { background:#30363d; padding:8px 14px; }
+  .tabs button.on { background:var(--acc); }
+  .blk { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:8px; }
+  .blk .h { font-weight:700; } .blk ol { margin:6px 0 0; padding-left:28px; columns:2; }
+  .blk li.flash { color:#f2cc60; font-weight:700; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#30363d; padding:14px 20px; border-radius:10px; font-size:18px; display:none; z-index:9; max-width:92vw; }
+  .empty { color:var(--dim); text-align:center; padding:40px 0; font-size:20px; }
+</style>
+</head>
+<body>
+<header><span id="conn" class="dot"></span><h1 id="title">…</h1><span class="sp"></span><span id="file" class="dim"></span><span id="mode" class="badge" style="background:#30363d"></span></header>
+<main id="main"></main>
+<div id="toast" class="toast"></div>
+<script>
+const qs = new URLSearchParams(location.search);
+const K = qs.get("k"), ROLE = qs.get("r") || "reception";
+const TITLES = { reception: "Υποδοχή", operator: "Χειριστής Dualpresenter", table: "Τραπέζι βραβείων" };
+document.getElementById("title").textContent = TITLES[ROLE] || ROLE;
+document.title = TITLES[ROLE] || "Attendance";
+let S = { model: { kids: [], blocks: [], warnings: [] }, events: [] }, lastMaxId = null, tableTab = "queue", query = "";
+
+const fold = s => s.normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 3500); }
+async function post(path, body) {
+  const r = await fetch(path + "?k=" + encodeURIComponent(K), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+function beep() {
+  try { const a = new (window.AudioContext || window.webkitAudioContext)(), o = a.createOscillator(), g = a.createGain();
+    o.frequency.value = 880; o.connect(g); g.connect(a.destination); g.gain.value = .2; o.start(); o.stop(a.currentTime + .25);
+    if (navigator.vibrate) navigator.vibrate(300); } catch (e) {}
+}
+function onState(data) {
+  S = data;
+  document.getElementById("file").textContent = S.model.file;
+  const maxId = S.events.length ? S.events[S.events.length - 1].id : 0;
+  if (lastMaxId !== null && maxId > lastMaxId && ROLE !== "reception") beep();
+  lastMaxId = maxId;
+  render();
+}
+const setConn = on => document.getElementById("conn").classList.toggle("on", on);
+// Live updates via Server-Sent Events; if they don't arrive (e.g. through a Cloudflare quick tunnel), poll every 2 s.
+let polling = false, gotEvent = false, lastJson = "";
+function startPolling() {
+  if (polling) return; polling = true;
+  const tick = async () => {
+    try {
+      const r = await fetch("/state?k=" + encodeURIComponent(K), { cache: "no-store" });
+      const t = await r.text(); setConn(r.ok);
+      if (r.ok && t !== lastJson) { lastJson = t; onState(JSON.parse(t)); }
+    } catch (e) { setConn(false); }
+    setTimeout(tick, 2000);
+  };
+  tick();
+}
+// Local network (LAN IP, .local, localhost) → realtime; anything else (tunnel / public host) → polling.
+const host = location.hostname;
+const isLocal = host === "localhost" || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(host) || host.endsWith(".local") || host.startsWith("[");
+function setMode(t) { document.getElementById("mode").textContent = t; }
+function connect() {
+  const forced = qs.get("mode");
+  if (forced === "poll" || (!isLocal && forced !== "live")) { setMode("poll 2s"); return startPolling(); }
+  setMode("realtime");
+  const es = new EventSource("/events?k=" + encodeURIComponent(K));
+  es.onopen = () => setConn(true);
+  es.onerror = () => { if (!gotEvent) { es.close(); setMode("poll 2s"); startPolling(); } else setConn(false); };
+  es.onmessage = m => { gotEvent = true; onState(JSON.parse(m.data)); };
+  setTimeout(() => { if (!gotEvent) { es.close(); setMode("poll 2s"); startPolling(); } }, 5000);
+}
+function warnings() { return (S.model.warnings || []).map(w => `<div class="warn">${esc(w)}</div>`).join(""); }
+function placeText(p, att) {
+  if (!p) return "<div class='pos'>Δεν ανήκει σε μπλοκ απονεμητή</div>";
+  return `<div class="pres">${esc(p.presenter)}</div>
+    <div class="pos">Πρώτο όνομα γκρουπ: <b>${p.first ? esc(p.first) : "— (άδειο γκρουπ)"}</b></div>
+    <div class="pos">Θέση <b>${p.pos}</b> από ${p.count}</div>
+    <div class="ctx">Μπλοκ ${p.block}/${p.blocks} · ${esc(p.category)} · ${esc(p.group)}</div>`;
+}
+
+// ---------------- reception
+function renderReception() {
+  const m = document.getElementById("main");
+  if (!m.querySelector("#q")) {
+    m.innerHTML = `<div id="w"></div><input id="q" type="search" placeholder="Αναζήτηση ονόματος…" autocomplete="off" autocorrect="off" spellcheck="false" autofocus><div id="res"></div><h2>Τελευταίες αλλαγές</h2><div id="hist"></div>`;
+    m.querySelector("#q").addEventListener("input", e => { query = e.target.value; renderReception(); });
+  }
+  m.querySelector("#w").innerHTML = warnings();
+  const f = fold(query.trim());
+  const words = f.split(/\s+/).filter(Boolean);
+  const hits = words.length ? S.model.kids.filter(k => { const n = fold(k.name); return words.every(w => n.split(/[\s–-]+/).some(p => p.startsWith(w)) || n.includes(w)); }).slice(0, 12) : [];
+  m.querySelector("#res").innerHTML = words.length && !hits.length ? `<div class="empty">Δεν βρέθηκε</div>` : hits.map(k => `
+    <div class="row"><div class="who"><div class="nm">${esc(k.name)}</div><div class="dim">${esc(k.group)}</div></div>
+      <span class="badge ${k.att ? "yes" : "no"}">${k.att ? "ΗΡΘΕ" : "ΔΕΝ ΗΡΘΕ"}</span>
+      ${k.att ? `<button class="rem" data-n="${esc(k.name)}" data-a="0">Δεν ήρθε</button>` : `<button class="add" data-n="${esc(k.name)}" data-a="1">Ήρθε</button>`}
+    </div>`).join("");
+  m.querySelectorAll("#res button").forEach(b => b.onclick = async () => {
+    b.disabled = true;
+    const r = await post("/api/set", { name: b.dataset.n, attending: b.dataset.a === "1" });
+    if (r.ok) { toast((r.event.attending ? "✔ Ήρθε: " : "✖ Δεν ήρθε: ") + r.event.name); query = ""; m.querySelector("#q").value = ""; m.querySelector("#q").focus(); }
+    else toast(r.error);
+    if (polling) lastJson = "", fetch("/state?k=" + encodeURIComponent(K)).then(x => x.json()).then(onState);
+    renderReception();
+  });
+  const recent = S.events.slice(-15).reverse();
+  m.querySelector("#hist").innerHTML = recent.length ? recent.map(e => `
+    <div class="ev"><span class="tag ${e.attending ? "add" : "rem"}">${e.attending ? "ΗΡΘΕ" : "ΔΕΝ ΗΡΘΕ"}</span>
+      <div><b>${esc(e.name)}</b> <span class="dim">${e.time}${e.undo_of ? " · αναίρεση #" + e.undo_of : ""}</span></div>
+      <button class="ghost" data-n="${esc(e.name)}" data-a="${e.attending ? 0 : 1}" data-id="${e.id}">Αναίρεση</button></div>`).join("") : `<div class="empty">Καμία αλλαγή ακόμα</div>`;
+  m.querySelectorAll("#hist button").forEach(b => {
+    const k = S.model.kids.find(x => x.name === b.dataset.n);
+    if (!k || k.att === (b.dataset.a === "1")) b.disabled = true;
+    b.onclick = async () => { const r = await post("/api/set", { name: b.dataset.n, attending: b.dataset.a === "1", undo_of: +b.dataset.id }); toast(r.ok ? "Αναιρέθηκε" : r.error); };
+  });
+}
+
+// ---------------- operator
+function renderOperator() {
+  const ev = S.events.slice().reverse();
+  const pend = ev.filter(e => !e.operator_ok);
+  document.getElementById("main").innerHTML = warnings() +
+    `<h2>Θέλουν χειροκίνητη αλλαγή (${pend.length})</h2>` +
+    (pend.length ? pend.map(e => evRow(e, true)).join("") : `<div class="empty">Όλα έχουν περαστεί στο Excel</div>`) +
+    `<h2>Όλες οι αλλαγές</h2>` + (ev.length ? ev.map(e => evRow(e, false)).join("") : `<div class="empty">Καμία αλλαγή ακόμα</div>`);
+  document.querySelectorAll("button[data-ack]").forEach(b => b.onclick = () => post("/api/ack", { id: +b.dataset.ack, who: "operator" }));
+}
+function evRow(e, act) {
+  return `<div class="ev ${e.operator_ok ? "" : "pending"}"><span class="tag ${e.attending ? "add" : "rem"}">${e.attending ? "→ Yes" : "→ No"}</span>
+    <div><b>${esc(e.name)}</b> <span class="dim">${e.time} · Names!C${e.row} · ${e.place ? "Μπλοκ " + e.place.block + " " + esc(e.place.presenter) : ""}</span><br>
+    <span class="msg ${e.excel}">${esc(e.excel_msg)}</span></div>
+    ${act ? `<button data-ack="${e.id}">Το πέρασα</button>` : (e.operator_ok ? "✔" : "")}</div>`;
+}
+
+// ---------------- table
+function renderTable() {
+  const pend = S.events.filter(e => !e.table_ok).reverse();
+  let html = `<div class="tabs"><button data-t="queue" class="${tableTab === "queue" ? "on" : ""}">Αλλαγές (${pend.length})</button><button data-t="blocks" class="${tableTab === "blocks" ? "on" : ""}">Λίστα βραβείων</button></div>`;
+  if (tableTab === "queue") {
+    html += pend.length ? pend.map(e => `
+      <div class="big ${e.attending ? "add" : "rem"}"><div class="act">${e.attending ? "＋ ΠΡΟΣΘΗΚΗ ΒΡΑΒΕΙΟΥ" : "－ ΑΦΑΙΡΕΣΗ ΒΡΑΒΕΙΟΥ"}</div>
+        <div class="nm">${esc(e.name)}</div>${placeText(e.place, e.attending)}
+        <div class="foot"><span class="dim">${e.time} · #${e.id}</span><button data-ack="${e.id}">Έγινε ✓</button></div></div>`).join("")
+      : `<div class="empty">Καμία εκκρεμότητα</div>`;
+    const done = S.events.filter(e => e.table_ok).slice(-8).reverse();
+    if (done.length) html += `<h2>Ολοκληρωμένες</h2>` + done.map(e => `<div class="ev"><span class="tag ${e.attending ? "add" : "rem"}">${e.attending ? "＋" : "－"}</span><div><b>${esc(e.name)}</b> <span class="dim">${e.place ? esc(e.place.presenter) + " · θέση " + e.place.pos : ""} · ${e.time}</span></div><span>✔</span></div>`).join("");
+  } else {
+    const recent = new Set(S.events.slice(-5).filter(e => e.attending).map(e => e.name));
+    html += S.model.blocks.map(b => `<div class="blk"><div class="h">${b.n}. ${esc(b.presenter)} <span class="dim">· ${esc(b.group)} · ${b.attending.length} βραβεία</span></div>
+      <ol>${b.attending.map(n => `<li class="${recent.has(n) ? "flash" : ""}">${esc(n)}</li>`).join("")}</ol></div>`).join("");
+  }
+  document.getElementById("main").innerHTML = warnings() + html;
+  document.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => { tableTab = b.dataset.t; render(); });
+  document.querySelectorAll("button[data-ack]").forEach(b => b.onclick = () => { b.disabled = true; post("/api/ack", { id: +b.dataset.ack, who: "table" }); });
+}
+function render() { ({ reception: renderReception, operator: renderOperator, table: renderTable })[ROLE]?.(); }
+connect();
+</script>
+</body>
+</html>

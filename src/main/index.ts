@@ -34,6 +34,7 @@ import fileWatcher from 'chokidar'
 import fs from 'fs'
 import path from 'path'
 import { RemoteControl, startRemoteControl } from './remoteControl'
+import { attendance, AttendanceView } from './attendance/manager'
 
 let mainWindow: BrowserWindow | null = null
 let mainDisplayWindow: BrowserWindow | null = null
@@ -41,6 +42,9 @@ let sideDisplayWindow: BrowserWindow | null = null
 let settingsWindow: BrowserWindow | null = null
 let excelStructureWindow: BrowserWindow | null = null
 let audioWindow: BrowserWindow | null = null
+let attendanceWindow: BrowserWindow | null = null
+// Attendance changes waiting to be made in the Excel by hand, as shown in the menu bar
+let shownAttendancePending = 0
 let watcher: fileWatcher.FSWatcher | null = null
 let lastModifiedTime: Date | null = null
 let fileCheckInterval: NodeJS.Timeout | null = null
@@ -160,6 +164,9 @@ function updateMonitorList(): void {
 }
 
 function loadData(): void {
+  // Live Attendance follows the loaded Excel (no-op unless it is running on another file)
+  attendance.excelPathChanged(data.state.excelPath || '')
+
   if (!data.state.excelPath) {
     // If no file path is set, clear the watcher and return
     if (watcher) {
@@ -178,6 +185,7 @@ function loadData(): void {
     data.state.currentSlideIndex = 0
     config.set('state.excelPath', '')
     config.set('state.currentSlideIndex', 0)
+    attendance.excelPathChanged('')
     sendData()
     return
   }
@@ -259,6 +267,7 @@ function closeExcelFile(): void {
   // Update configuration
   config.set('state.excelPath', '')
   config.set('state.currentSlideIndex', 0)
+  attendance.excelPathChanged('')
 
   // Update title and send data to renderer
   sendData()
@@ -715,6 +724,71 @@ function createExcelStructureWindow(): void {
       : `file://${join(__dirname, '../renderer/index.html')}#/excel-structure`
 
   excelStructureWindow.loadURL(excelStructureUrl)
+}
+
+// Live Attendance window: server status and the links (with QR codes) for reception, the
+// Dualpresenter operator and the awards table. A normal window, so it can stay open during the event.
+function createAttendanceWindow(): void {
+  if (attendanceWindow && !attendanceWindow.isDestroyed()) {
+    if (attendanceWindow.isMinimized()) attendanceWindow.restore()
+    attendanceWindow.show()
+    attendanceWindow.focus()
+    return
+  }
+
+  attendanceWindow = new BrowserWindow({
+    width: 760,
+    height: 820,
+    minWidth: 560,
+    minHeight: 480,
+    title: 'Live Attendance',
+    show: false,
+    fullscreenable: false,
+    backgroundColor: '#1c1c1e',
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.mjs'),
+      sandbox: false
+    }
+  })
+  attendanceWindow.setMenu(null)
+  attendanceWindow.on('ready-to-show', () => attendanceWindow?.show())
+  attendanceWindow.on('closed', () => {
+    attendanceWindow = null
+  })
+
+  const attendanceUrl =
+    is.dev && process.env['ELECTRON_RENDERER_URL']
+      ? `${process.env['ELECTRON_RENDERER_URL']}/#/attendance`
+      : `file://${join(__dirname, '../renderer/index.html')}#/attendance`
+  attendanceWindow.loadURL(attendanceUrl)
+}
+
+function sendAttendanceView(view: AttendanceView): void {
+  if (attendanceWindow && !attendanceWindow.isDestroyed()) {
+    attendanceWindow.webContents.send('attendance-view', view)
+  }
+  // Live status in the main window's footer
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('attendance-view', view)
+  }
+  // The menu bar shows a warning item while changes wait to be made by hand
+  const pending = view.pendingOperator
+  if (pending !== shownAttendancePending) {
+    shownAttendancePending = pending
+    createApplicationMenu(
+      data,
+      mainWindow,
+      loadData,
+      closeExcelFile,
+      createSettingsWindow,
+      createExcelStructureWindow,
+      updateDisplayWindows,
+      sendData,
+      config,
+      autoUpdater,
+      preloadCurrentCardAudio
+    )
+  }
 }
 
 function openExcelFile(): void {
@@ -1803,6 +1877,41 @@ app.whenReady().then(() => {
   // Set Dark mode
   nativeTheme.themeSource = 'dark'
 
+  // Live Attendance (started by hand from the Actions menu or its window)
+  attendance.init({
+    getExcelPath: () => data.state.excelPath || '',
+    // Set from the Live Attendance window; off by default
+    isTunnelEnabled: () => !!config.get('state.attendanceTunnel'),
+    getToken: () => (config.get('state.attendanceToken') as string) || undefined,
+    saveToken: (token) => config.set('state.attendanceToken', token),
+    isWanted: () => !!config.get('state.attendanceRunning'),
+    setWanted: (on) => config.set('state.attendanceRunning', on),
+    getParentWindow: () =>
+      attendanceWindow && !attendanceWindow.isDestroyed() ? attendanceWindow : mainWindow,
+    openWindow: createAttendanceWindow,
+    onChange: sendAttendanceView
+  })
+  ipcMain.handle('attendance-get', () => attendance.view())
+  ipcMain.on('attendance-start', () => attendance.start())
+  ipcMain.on('attendance-stop', () => attendance.stop())
+  ipcMain.on('attendance-retry-tunnel', () => attendance.retryTunnel())
+  ipcMain.on('attendance-set-tunnel', (_, enabled: unknown) => {
+    config.set('state.attendanceTunnel', !!enabled)
+    attendance.tunnelSettingChanged()
+  })
+  ipcMain.on('attendance-download-cloudflared', () => void attendance.installCloudflared())
+  ipcMain.on('attendance-open-link', (_, url: unknown) => {
+    if (typeof url === 'string' && /^https?:\/\//.test(url)) void shell.openExternal(url)
+  })
+  ipcMain.on('attendance-open-folder', () => {
+    if (data.state.excelPath) {
+      const dir = join(path.dirname(data.state.excelPath), 'Live Attendance')
+      void shell.openPath(fs.existsSync(dir) ? dir : path.dirname(data.state.excelPath))
+    }
+  })
+  ipcMain.on('attendance-clear-log', () => void attendance.clearLog())
+  ipcMain.on('open-attendance', () => createAttendanceWindow())
+
   loadData()
   createWindow()
   createAudioWindow()
@@ -1861,4 +1970,5 @@ app.on('will-quit', () => {
   }
   remoteControl?.close()
   ndiOutput.stop()
+  attendance.shutdown()
 })

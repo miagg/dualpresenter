@@ -149,6 +149,18 @@
         "type": "string",
         "default": ""
       },
+      "attendanceToken": {
+        "type": "string",
+        "default": ""
+      },
+      "attendanceTunnel": {
+        "type": "boolean",
+        "default": false
+      },
+      "attendanceRunning": {
+        "type": "boolean",
+        "default": false
+      },
       "currentSlideIndex": {
         "type": "number",
         "default": 0
