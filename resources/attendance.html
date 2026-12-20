@@ -11,8 +11,11 @@
   header { position:sticky; top:0; z-index:5; display:flex; gap:12px; align-items:center; padding:10px 16px; background:#0b0d10; border-bottom:1px solid var(--line); }
   header h1 { font-size:17px; margin:0; font-weight:600; }
   header .sp { flex:1; }
-  .dot { width:10px; height:10px; border-radius:50%; background:var(--rem); display:inline-block; }
+  .dot { width:10px; height:10px; flex:0 0 10px; border-radius:50%; background:var(--rem); display:inline-block; }
   .dot.on { background:var(--add); }
+  /* On a phone the long Excel name shrinks instead of squeezing the status dot */
+  header h1, header .badge { flex-shrink:0; white-space:nowrap; }
+  #file { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dim { color:var(--dim); }
   main { padding:16px; max-width:1100px; margin:0 auto; }
   .warn { background:#3b2e0a; border:1px solid var(--warn); color:#f2cc60; padding:10px 12px; border-radius:8px; margin-bottom:12px; }
@@ -46,11 +49,16 @@
   .tabs { display:flex; gap:8px; }
   .tabs button { background:#30363d; padding:8px 14px; }
   .tabs button.on { background:var(--acc); }
-  .blk { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; margin-top:8px; }
-  .blk .h { font-weight:700; } .blk ol { margin:6px 0 0; padding-left:28px; columns:2; }
+  /* Awards list: roomy, easy to read at the table */
+  .blk { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:22px 26px; margin-top:18px; }
+  .blk .h { font-weight:700; font-size:18px; padding-bottom:12px; border-bottom:1px solid var(--line); }
+  .blk ol { margin:14px 0 0; padding-left:34px; columns:2; column-gap:48px; }
+  .blk li { padding:7px 0 7px 6px; break-inside:avoid; }
   .blk li.flash { color:#f2cc60; font-weight:700; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#30363d; padding:14px 20px; border-radius:10px; font-size:18px; display:none; z-index:9; max-width:92vw; }
   .empty { color:var(--dim); text-align:center; padding:40px 0; font-size:20px; }
+  /* Phones: no realtime / poll badge, awards list in one column (last, so it overrides the rules above) */
+  @media (max-width: 600px) { #mode { display:none; } .blk ol { columns:1; } }
 </style>
 </head>
 <body>
@@ -66,6 +74,78 @@ document.title = TITLES[ROLE] || "Attendance";
 let S = { model: { kids: [], blocks: [], warnings: [] }, events: [] }, lastMaxId = null, tableTab = "queue", query = "";
 
 const fold = s => s.normalize("NFD").replace(/\p{Mn}/gu, "").toUpperCase();
+
+// ---- Greeklish search
+// 1) Greek typed with the keyboard still in English ("zvntow" → ζωντος)
+const KB = { a:"α", b:"β", c:"ψ", d:"δ", e:"ε", f:"φ", g:"γ", h:"η", i:"ι", j:"ξ", k:"κ", l:"λ", m:"μ", n:"ν",
+  o:"ο", p:"π", r:"ρ", s:"σ", t:"τ", u:"θ", v:"ω", w:"ς", x:"χ", y:"υ", z:"ζ" };
+const keyboard = s => s.toLowerCase().replace(/[a-z]/g, c => KB[c] || c);
+// 2) Phonetic Greeklish ("zontos", "Zontos", "Zwntos"): Greek and Latin are both reduced to a
+//    loose sound key, so the usual spellings meet (ω/ο → o, η/ι/υ/ει/οι → i, ντ/nt → d, θ/th → 8,
+//    β/φ/v/f → f so that ευ = ef = ev …)
+const LOOSE_PAIRS = [
+  ["μπ","b"], ["ντ","d"], ["γκ","g"], ["γγ","g"], ["ει","i"], ["οι","i"], ["υι","i"], ["αι","e"], ["ου","u"], ["αυ","af"], ["ευ","ef"],
+  ["th","8"], ["ch","x"], ["kh","x"], ["ph","f"], ["ks","x"], ["mp","b"], ["nt","d"], ["gk","g"], ["gg","g"],
+  ["ei","i"], ["oi","i"], ["ai","e"], ["ou","u"], ["au","af"], ["eu","ef"]
+];
+const LOOSE_ONE = { α:"a", β:"f", γ:"g", δ:"d", ε:"e", ζ:"z", η:"i", θ:"8", ι:"i", κ:"k", λ:"l", μ:"m", ν:"n", ξ:"x",
+  ο:"o", π:"p", ρ:"r", σ:"s", ς:"s", τ:"t", υ:"i", φ:"f", χ:"x", ψ:"ps", ω:"o", h:"i", y:"i", w:"o", c:"k", q:"k", v:"f" };
+function loose(s) {
+  s = s.normalize("NFD").replace(/\p{Mn}/gu, "").toLowerCase();
+  for (const [a, b] of LOOSE_PAIRS) s = s.split(a).join(b);
+  s = s.replace(/./g, c => LOOSE_ONE[c] ?? c);
+  return s.replace(/[^a-z0-9]/g, "").replace(/(.)\1+/g, "$1");
+}
+const PARTS = /[\s–-]+/;
+const keyCache = new Map();
+function nameKeys(name) {
+  let k = keyCache.get(name);
+  if (!k) {
+    const f = fold(name);
+    k = { f, parts: f.split(PARTS), loose: name.split(PARTS).map(loose) };
+    keyCache.set(name, k);
+  }
+  return k;
+}
+// Smallest number of typos (insert, delete, change, swap of two letters) between q and the
+// start of p, so "zondos" still finds ζώντος and "nikolaidh" Νικολαΐδη
+function prefixTypos(q, p) {
+  const m = q.length, n = p.length;
+  let prev2 = null, prev = Array.from({ length: n + 1 }, () => 0).map((_, j) => j), cur;
+  for (let i = 1; i <= m; i++) {
+    cur = [i];
+    for (let j = 1; j <= n; j++) {
+      let d = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (q[i - 1] === p[j - 1] ? 0 : 1));
+      if (prev2 && i > 1 && j > 1 && q[i - 1] === p[j - 2] && q[i - 2] === p[j - 1]) d = Math.min(d, prev2[j - 2] + 1);
+      cur.push(d);
+    }
+    prev2 = prev; prev = cur;
+  }
+  return Math.min(...prev);
+}
+const allowedTypos = len => (len < 4 ? 0 : len < 7 ? 1 : 2);
+
+// One query word against a name: 0 = exact match, n = matched with n typos, Infinity = no match.
+// Tries Greek as typed, the English-keyboard form and the phonetic (Greeklish) form.
+function wordScore(w, k) {
+  // Short searches only match the start of a name part; from 3 letters also the middle
+  const greek = x => x && (k.parts.some(p => p.startsWith(x)) || (x.length >= 3 && k.f.includes(x)));
+  const latin = /[a-z]/i.test(w);
+  if (greek(fold(w)) || (latin && greek(fold(keyboard(w))))) return 0;
+  const keys = [...new Set([loose(w), ...(latin ? [loose(keyboard(w))] : [])])].filter(Boolean);
+  let best = Infinity;
+  for (const l of keys) {
+    const allowed = allowedTypos(l.length);
+    for (const p of k.loose) {
+      if (p.startsWith(l)) return 0;
+      if (allowed) {
+        const t = prefixTypos(l, p);
+        if (t <= allowed && t < best) best = t;
+      }
+    }
+  }
+  return best;
+}
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 3500); }
 async function post(path, body) {
@@ -131,12 +211,17 @@ function renderReception() {
     m.querySelector("#q").addEventListener("input", e => { query = e.target.value; renderReception(); });
   }
   m.querySelector("#w").innerHTML = warnings();
-  const f = fold(query.trim());
-  const words = f.split(/\s+/).filter(Boolean);
-  const hits = words.length ? S.model.kids.filter(k => { const n = fold(k.name); return words.every(w => n.split(/[\s–-]+/).some(p => p.startsWith(w)) || n.includes(w)); }).slice(0, 12) : [];
+  const words = query.trim().split(/\s+/).filter(Boolean);
+  // Every word must match some part of the name, in any order (first name or surname first);
+  // exact matches come before those with typos
+  const hits = words.length ? S.model.kids
+    .map(k => { const nk = nameKeys(k.name); return { k, score: words.reduce((t, w) => t + wordScore(w, nk), 0) }; })
+    .filter(h => h.score !== Infinity)
+    .sort((a, b) => a.score - b.score)
+    .slice(0, 12).map(h => h.k) : [];
   m.querySelector("#res").innerHTML = words.length && !hits.length ? `<div class="empty">Δεν βρέθηκε</div>` : hits.map(k => `
     <div class="row"><div class="who"><div class="nm">${esc(k.name)}</div><div class="dim">${esc(k.group)}</div></div>
-      <span class="badge ${k.att ? "yes" : "no"}">${k.att ? "ΗΡΘΕ" : "ΔΕΝ ΗΡΘΕ"}</span>
+      <span class="badge ${k.att ? "yes" : "no"}">${k.att ? "ΝΑΙ" : "ΟΧΙ"}</span>
       ${k.att ? `<button class="rem" data-n="${esc(k.name)}" data-a="0">Δεν ήρθε</button>` : `<button class="add" data-n="${esc(k.name)}" data-a="1">Ήρθε</button>`}
     </div>`).join("");
   m.querySelectorAll("#res button").forEach(b => b.onclick = async () => {
